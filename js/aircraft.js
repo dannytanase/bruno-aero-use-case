@@ -150,26 +150,62 @@ export async function createAircraft({ points = 26000 } = {}) {
   }));
   cloud.frustumCulled = false; group.add(cloud);
 
-  // Engine: two exhausts are modelled as one rear opening, so one plume --------------------------------
-  const plume = new THREE.Group();
-  const plumeMat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-    uniforms: { uTime: uni.uTime, uPower: { value: .3 }, uAmber: { value: C.amber }, uHot: { value: new THREE.Color('#fff1dc') } },
-    vertexShader: 'varying vec2 vUv; varying vec3 vN,vV; void main(){ vUv=uv; vN=normalMatrix*normal; vec4 mv=modelViewMatrix*vec4(position,1.); vV=-mv.xyz; gl_Position=projectionMatrix*mv; }',
-    fragmentShader: `uniform float uTime,uPower; uniform vec3 uAmber,uHot; varying vec2 vUv; varying vec3 vN,vV;
-      void main(){ float s=clamp(1.-vUv.y,0.,.999); float rim=pow(clamp(abs(dot(normalize(vN),normalize(vV))),.001,1.),1.6);
-        float dia=.65+.35*cos(s*34.-uTime*26.); dia=mix(1.,dia,smoothstep(.02,.2,s));
-        float flick=.92+.08*sin(uTime*61.+s*9.);
-        float a=pow(1.-s,1.7)*rim*dia*flick*uPower;
-        gl_FragColor=vec4(mix(uAmber,uHot,pow(1.-s,5.)),a); }`,
+  // EDF visual: a full-face ducted fan rotor, shown as a non-functional concept illustration.
+  const edf = new THREE.Group();
+  const edfRotor = new THREE.Group();
+  const edfPosition = new THREE.Vector3((70.2 - MID[0]) * SCALE, (7.4 - MID[2]) * SCALE, 0);
+  edf.position.copy(edfPosition);
+
+  const edfBack = new THREE.Mesh(
+    new THREE.CircleGeometry(.286, 64),
+    new THREE.MeshBasicMaterial({ color: 0x10171d, side: THREE.DoubleSide })
+  );
+  edfBack.rotation.y = Math.PI / 2;
+  edfBack.position.x = .055;
+  edf.add(edfBack);
+
+  const bladeMat = new THREE.MeshStandardMaterial({
+    color: 0x8996a0, metalness: .82, roughness: .3, side: THREE.DoubleSide
   });
-  const cone = (r1, r2, l) => { const g = new THREE.CylinderGeometry(r2, r1, l, 40, 1, true); g.translate(0, -l / 2, 0); g.rotateZ(Math.PI / 2); return new THREE.Mesh(g, plumeMat); };
-  plume.add(cone(.07, .3, 2.6), cone(.03, .19, 1.7));
-  const disc = new THREE.Mesh(new THREE.CircleGeometry(.29, 40), new THREE.MeshBasicMaterial({ color: C.amber.clone().multiplyScalar(2.2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-  disc.rotation.y = Math.PI / 2; plume.add(disc);
-  plume.position.set((74.2 - MID[0]) * SCALE, (7.4 - MID[2]) * SCALE, 0);
-  group.add(plume);
-  const engineLight = new THREE.PointLight(C.amber, 0, 9, 1.8); engineLight.position.copy(plume.position).x += .5; group.add(engineLight);
+  const hubMat = new THREE.MeshStandardMaterial({
+    color: 0x3c4852, metalness: .9, roughness: .24
+  });
+  const bladeShape = new THREE.Shape();
+  bladeShape.moveTo(.047, -.026);
+  bladeShape.bezierCurveTo(.105, -.035, .205, -.09, .282, -.068);
+  bladeShape.bezierCurveTo(.272, -.012, .218, .038, .112, .047);
+  bladeShape.quadraticCurveTo(.065, .045, .047, .026);
+  bladeShape.closePath();
+  const bladeGeometry = new THREE.ShapeGeometry(bladeShape, 12);
+  bladeGeometry.rotateY(Math.PI / 2);
+
+  for (let i = 0; i < 9; i++) {
+    const blade = new THREE.Mesh(bladeGeometry, bladeMat);
+    blade.rotation.x = i * Math.PI * 2 / 9;
+    edfRotor.add(blade);
+  }
+
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(.052, .052, .105, 40), hubMat);
+  hub.rotation.z = Math.PI / 2;
+  edfRotor.add(hub);
+
+  const hubCap = new THREE.Mesh(
+    new THREE.SphereGeometry(.052, 24, 16),
+    new THREE.MeshStandardMaterial({ color: 0xb2bdc5, metalness: .9, roughness: .22 })
+  );
+  edfRotor.add(hubCap);
+  edfRotor.position.x = .018;
+  edf.add(edfRotor);
+
+  const edfLip = new THREE.Mesh(
+    new THREE.TorusGeometry(.292, .012, 10, 72),
+    new THREE.MeshStandardMaterial({ color: 0x687680, metalness: .88, roughness: .28 })
+  );
+  edfLip.rotation.y = Math.PI / 2;
+  edfLip.position.x = .015;
+  edf.add(edfLip);
+  edf.visible = false;
+  group.add(edf);
 
   // Illustrative airflow: lines displaced by the body, with a rolled-up vortex over each wing ----------
   const R = x => { // rough body radius along the length, from the model
@@ -214,8 +250,8 @@ export async function createAircraft({ points = 26000 } = {}) {
   };
 
   return {
-    group, parts, uni, cloud, plume, anchors, flow, vortex, ribbons: [flow, vortex], skin, M,
-    set({ gather = 1, points = 0, draw = 0, lines = 0, solid = 1, explode = 0, power = .3, flowA = 0, vortA = 0, flowHead = 1 }) {
+    group, parts, uni, cloud, edf, edfRotor, anchors, flow, vortex, ribbons: [flow, vortex], skin, M,
+    set({ gather = 1, points = 0, draw = 0, lines = 0, solid = 1, explode = 0, time = 0, flowA = 0, vortA = 0, flowHead = 1 }) {
       uni.uDraw.value = draw; uni.uLines.value = lines; uni.uSolid.value = solid;
       cloud.material.uniforms.uGather.value = gather; cloud.material.uniforms.uAlpha.value = points; cloud.visible = points > .005;
       edges.visible = slices.visible = lines > .005;
@@ -228,8 +264,7 @@ export async function createAircraft({ points = 26000 } = {}) {
         if (name === 'fin') p.position.set(.5 * k, 1.35 * k, side * .55 * k);
         if (name === 'core') p.position.set(.1 * k, -1.75 * k, 0);
       });
-      plumeMat.uniforms.uPower.value = power; plume.visible = power > .01 && solid > .98; plume.scale.set(lerp(.5, 2.1, clamp(power)), 1, 1);
-      disc.material.opacity = clamp(power * 1.4); engineLight.intensity = plume.visible ? power * 9 : 0;
+      edf.visible = solid > .98; edfRotor.rotation.x = time * 18;
       flow.material.uniforms.uAlpha.value = flowA; flow.visible = flowA > .005; flow.material.uniforms.uHead.value = flowHead * 1.06;
       vortex.material.uniforms.uAlpha.value = vortA; vortex.visible = vortA > .005; vortex.material.uniforms.uHead.value = flowHead * 1.06;
     },
